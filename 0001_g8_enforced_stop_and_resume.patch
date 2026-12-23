@@ -1,0 +1,536 @@
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_DECISIONS.md b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_DECISIONS.md
+index f4ea99f..b229fcd 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_DECISIONS.md
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_DECISIONS.md
+@@ -259,3 +259,15 @@ Each of these came from a test that exposed a silent failure mode; none changes
+ 
+ ## D-062 V2: plain-language explanation layer (2026-12-16)
+ - `rhan/explain`: deterministic templates over the replay (no language model); each sentence is a recorded number. A language model for conversation can sit on top later; it adds no knowledge to RHAN.
++
++## D-300 V2.2: G8 enforced-stop arm (exploratory) (2026-12-18)
++- Why: prompt v1 (Granite) and prompt v2 (SmolLM3-3B, Granite) never propose a stop (0 stops, ignored-ACCEPT rate 100% for SmolLM3 v2 over 562 ACCEPT states): the models copy the highest gain-per-cost field. The preregistered G8 spend criterion therefore cannot be met by these controllers, whatever their view choices.
++- What: `ControllerConfig.stop_rule = "model" | "enforced"` (default `model`, omitted from the run identity when default, so existing runs and the default identity hash are unchanged). `enforced` wraps the primary in `EnforcedStopController`: when the belief rule says ACCEPT a stop is proposed without calling the model; otherwise the model is asked as usual. The terminal accept/abstain decision is unchanged. The audit records `prompt_version = "<v>+enforced-stop"`.
++- Status: EXPLORATORY. It was added after the development results of the free-stop arm were seen; `run_g8` marks any run with an enforced arm `exploratory=True`. A pass supports a claim about view selection only, never about stopping judgement, and must not replace the free-stop verdict.
++- Not changed: margins, thresholds, prereg files, the verdict rules.
++
++## D-301 V2.2: S8/G8 per-episode checkpoint and resume (2026-12-18)
++- Why: a Colab session ended after 5 h and the language-model G8 run restarted from episode 0.
++- What: after each episode `run_s8` writes the results of every policy, the controller decisions/inputs and the audit-log length to `_work/episode_cache/` (`rhan/orchestration/episode_cache.py`). A restart reloads the longest valid prefix of episodes, truncates the hash-chained audit log to the length recorded with the last reloaded episode, and continues. `compare_policies` gained two optional hooks (`preloaded`, `on_episode`); with both unset its behaviour is unchanged.
++- Safety: the cache is bound to config hash, model label and fingerprint, seed, the episode keys and the digests of S0-S7; any difference discards it. A corrupt or short file ends the valid prefix. The audit chain is re-verified by the existing harness check. Numbers come from the same EpisodeResult objects, so for a deterministic model a resumed and an uninterrupted run agree (tested). Pickles are read only from the run's own `_work/` directory.
++- Not changed: results, thresholds, margins, run identity. `_work/` is synced with the run directory (it is not in the stage digest), so a restarted notebook on another account resumes from the synced copy.
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_MANIFEST.md b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_MANIFEST.md
+index 2838515..b5266ae 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_MANIFEST.md
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/IMPLEMENTATION_MANIFEST.md
+@@ -43,16 +43,16 @@ Open blockers are listed in [`BLOCKERS.md`](BLOCKERS.md); the reasons behind the
+ | W2 reliability | calibration, ensembles, error predictor, shift, selective risk, certificates | `rhan/reliability` | 12 | 1371 | 55 | reliability: 6 |
+ | W3 evidence and belief | set-mode integration, dependence model, belief engine, decisions | `rhan/evidence`, `rhan/belief` | 8 | 1036 | 28 | evidence: 10, belief: 4 |
+ | W4 world model | decoder-free predictive models (passive, action-conditioned), baselines, simulator | `rhan/world_model`, `rhan/simulator` | 14 | 1076 | 39 | world_model: 3, simulator: 4 |
+-| W5 active perception | planners compared under equal conditions | `rhan/active_perception` | 10 | 1099 | 34 | active_perception: 4 |
+-| W6 controller | propose-only controller harness, validator, fallback, model adapters | `rhan/controller` | 12 | 902 | 33 | controller: 6 |
++| W5 active perception | planners compared under equal conditions | `rhan/active_perception` | 10 | 1111 | 34 | active_perception: 4 |
++| W6 controller | propose-only controller harness, validator, fallback, model adapters | `rhan/controller` | 12 | 922 | 34 | controller: 6 |
+ | W7 causal engine | exact inference over closed simulated hypothesis spaces | `rhan/causal` | 7 | 1244 | 51 | causal: 1 |
+ | gates | gate specs, collectors, partition vault, power, blockers register | `rhan/evaluation` | 5 | 818 | 27 | evaluation: 13 |
+ | facade | RHANSystem / Session / drive / dev replay | `rhan/api` | 4 | 725 | 14 | api: 2 |
+-| pipeline | stages S0-S9, runner, CLI, preflight, export, trainers | `rhan/orchestration`, `rhan/training` | 33 | 8089 | 221 | orchestration: 23, training: 15 |
++| pipeline | stages S0-S9, runner, CLI, preflight, export, trainers | `rhan/orchestration`, `rhan/training` | 34 | 8225 | 222 | orchestration: 23, training: 15 |
+ | Kaggle | session budget, hand-over, notebook support | `rhan/kaggle` | 6 | 1277 | 55 | kaggle: 6 |
+ | V2 replay + viewer | replay recorder, geometry backends (placeholder, point cloud, PLY, COLMAP text model), static three.js viewer | `rhan/replay` | 4 | 406 | 14 | replay: 1 |
+ | V2 explanation | deterministic plain-language account of a replay | `rhan/explain` | 2 | 71 | 2 | explain: 1 |
+-| **total** | | | **158** | **22294** | **741** | |
++| **total** | | | **159** | **22462** | **743** | |
+ 
+ ## Other deliverables (counted)
+ 
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/MANIFEST.sha256 b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/MANIFEST.sha256
+index 42aacca..4b52adc 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/MANIFEST.sha256
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/MANIFEST.sha256
+@@ -1,7 +1,7 @@
+ a392adff491420343cda6076ec418d5078492e63d0975227a0291ff60cf9ffe5  .gitignore
+ f89bff948073adc92ad8c98d0e40915aaed1725bd592aca26d9642936e2f0144  BLOCKERS.md
+-cbe8ec54c8900823f63e3b56b27ce907ab823161382fd412926ebda67e8503d1  IMPLEMENTATION_DECISIONS.md
+-31bd77d667ab6ddde3dbff255cdacd6f660e6bfc341b2a2eebd46d78da588a96  IMPLEMENTATION_MANIFEST.md
++843aab5df5efeace713cc9c57b89ca0d7df142be85dfeabc6c7fdaaefc121deb  IMPLEMENTATION_DECISIONS.md
++529adc927495afdf24650e84fdeececf3578b959e10933fc4aa8562e3feb8386  IMPLEMENTATION_MANIFEST.md
+ fb5a24ee430708dee27ec2903e4253b98a23499b621cbb74a017352e490b6c9a  PROGRESS.md
+ 4d44f91f8399f31981c3e3482ae97083ae778bcaa3f2dcf58ac8182bdccded5f  README.md
+ a77d3aaaacf02be2e0d4be1c4594d5c589fda42c293e56706dd7d741f5cd1082  configs/README.md
+@@ -89,18 +89,16 @@ e16a469c0f53710884e87a9543016692f8a6670ee65167513a2866c815290ca8  notebooks/07_w
+ 06cc6d356789082d13c167eb2e1636e6defc72d639e437d723ee808b81fed983  notebooks/10_causal_engine.ipynb
+ 650971ee32148a41595e55cff03cd89cc02be279f3bab5164ce9299062491dd1  notebooks/11_complete_system_evaluation.ipynb
+ 25bfa2be9375e4641feeb797ad7d648beded08157aa80ccbbe85acdac71fb12d  pyproject.toml
+-c65e33033d233381c118acd3e275f5a5e31ba291ca9a592e1ec3729eda53d890  reference.jpg
+ 971562678d1a1b4f189cfb22794871f437e3444f23e40e522f2330897ee9cd9b  requirements/base.txt
+ 3997efe381c6fa54e63a2f09af1604016968e5da4b9a7c561305dd91df31fac3  requirements/dev.txt
+ f37813e058d5edec08138ca75e3b3a6e986e93f3a66cc6d5d8799d0e6e243ddd  requirements/kaggle.txt
+ a2ba38e7721cca14412ff5e1caf76466d3acd3802b90c023fa264baa340542a2  requirements/llm.txt
+ 881a48e4589b32e8d7d0da1d166bde0f5ab20f6984af7d3987ebcf858cff6a4c  requirements/tested.txt
+-4f4282589b078726661644fe4b5583c10d8bd14357956a36da4cbaab2dd3d4c9  results5_report.md
+ 2f0ecf81d3cb96bf332f6204c8d3dd72291d6628c7869b165ae156da2741d1ab  rhan/__init__.py
+ 67f437b97c2fec2c31e2bdfbe3a834f3d9cf37ba328a5dbd3e6236187c33a78d  rhan/active_perception/__init__.py
+ 55968b86cf6d11d85bd7d98e550097d132b14715fae50cc63b0552902676dba6  rhan/active_perception/annotate.py
+ 38d5214f06f680373f85d3bdcf07a4487505089f4004addcf6ec5ae47e921162  rhan/active_perception/environment.py
+-0a39dda71dfef98d39fcf6bc828770cdc77a3ff3a199cc08cac92c32e7e4cc90  rhan/active_perception/evaluate.py
++9872b7846168e411422a36c838ddb777d06835410f835b43991720ffac7e669c  rhan/active_perception/evaluate.py
+ 766787fad0576e61e3f6458930abaf4246c7235865de7ff6e7e5d9e96667beb5  rhan/active_perception/gain.py
+ 4e38cbc4b084b849a5f664f1f61af69fdb69612bbc344c88db83f5b61984b82c  rhan/active_perception/obsmodel.py
+ c9a83fe3b3ba2f106c0b0e7b0a7d06afe9dd264d4f569618038980efde023644  rhan/active_perception/policies.py
+@@ -121,8 +119,8 @@ c258e5a1a151002f5fafd297d3c5673504f849d1cfb313cdb4c7d74a620d5f2c  rhan/belief/__
+ b1ddb178fd375f3349dd2aa58df4e6699e8861af337837e4df9f8b7a5f7073e6  rhan/causal/families.py
+ 2e7a16c92cb711c91fbfa95e5d8cdbb571a1f20da7f49b9652290433113b9a6b  rhan/causal/inference.py
+ c13f8e19f43eb6729f6762091125dc479c30b8885eb5bc0123ee3a03b3cc1c37  rhan/causal/scm.py
+-e6c98dc843d615ddf6f3aba2b5831ad06452a1c9bdc514e73d2931fc063bac22  rhan/controller/__init__.py
+-b298fcdab51e4ada8a7b840723d3b1e23ffc3315c8282a711d7a6b89f58efec4  rhan/controller/adapter.py
++8768a517de885c32c90a10c968cf332bc28a13aafecfc90af192a81084bb3100  rhan/controller/__init__.py
++ff5ab5c6fb9a9dcafec0da4a6182c46abc4a820956625e704a77913f3fc8ddc7  rhan/controller/adapter.py
+ a6c1e2780d3d20843a387fb75a08eb71855f880c0750640914aa34386e3fd210  rhan/controller/build.py
+ d6df3463478ef2552cf9bd54d87393967a44cd1579bf749751f04a10e9f49e4d  rhan/controller/cee_bridge.py
+ a346843a54a7201438564777363239cb3af630b0d1099edd380c00bd7d2e0e5d  rhan/controller/deterministic.py
+@@ -194,11 +192,12 @@ f5955b476bbe39f270b8e56220097a0a0b16903b014584b5d1bfded553adfc22  rhan/objects/p
+ ef7792e3dcccf20863f8f1dd0cb0203142f64a63c83b8c850a3ca52f96b9c77f  rhan/orchestration/cfg_openset.py
+ 073a6e731470dd57b6d2c4e07ec771e431ac59c641e70d33c82595d56d0e54a8  rhan/orchestration/cli.py
+ b6f027625ebd2ee8ec7e0abeabfe6f5c886607740912abdf8c71a6023bf64152  rhan/orchestration/common.py
+-995eaf0e424fdb32ed39a1cf11ca869e0e7fe9a6895566a8df5c2c6894d6da40  rhan/orchestration/configs.py
++cc9227173d87fa764085d183b10d6f57099115d598805adf74b0f6e33b2e0b90  rhan/orchestration/configs.py
+ d87369dc99af2716c1a7a14aed02dd4b65fa0c4a2be91201be7f0dacea349341  rhan/orchestration/context.py
++bea7aeb40ccfb32337d41551956b01d50aadd6d9a9b08262defbd66f911c4863  rhan/orchestration/episode_cache.py
+ 07ec97a19759b4917809853d1e675fca0adf87e01e19aaed8d018639f6402c4a  rhan/orchestration/evaluate.py
+ 2cab092a276a2895fd0bf3c57275e30b37f27a92b6cd4bea71d926d6e0436675  rhan/orchestration/export.py
+-5fe91bdb9eb018ee8eb8e75a501f84c06e05c784760305d88782d492569d9369  rhan/orchestration/g8_scale.py
++8ff960a17d2c0c67bc2b14f4af64153a5521e90ad32b2a5c1805f46a37970619  rhan/orchestration/g8_scale.py
+ 2efa23d9272240a607d3652eaecd09a7053a2f1f4507993904dd3fa591207102  rhan/orchestration/headroom.py
+ 5528026bb22e3391ea2ed538d8d0e51f674f9ccf9b67d61c737207797b7559e5  rhan/orchestration/preaudit.py
+ 1f47969f9ae6e53766a756d7b459a99bcd3287197b5a81ec69e10ef42375af7c  rhan/orchestration/preflight.py
+@@ -206,7 +205,7 @@ d87369dc99af2716c1a7a14aed02dd4b65fa0c4a2be91201be7f0dacea349341  rhan/orchestra
+ c1ba745450512d6dcaa76b61769eb0d63622854611955b3042ed9666f18e93b0  rhan/orchestration/reader.py
+ 251ef8fe6da6f36ce7b6c1f50f06cb7e766d38c27086805c334b75fa8cf0bc08  rhan/orchestration/registry.py
+ ab584b3da7061421fed554ad6dd2e1081a8eb28ef21d1454ff79660186da0769  rhan/orchestration/runner.py
+-9f1dd681408a4536eddf26c320f4756084e83e42b563bb58e124cdb2ae7d4c89  rhan/orchestration/stage_active.py
++07469672f995aac2d3654f097415a625b6d0fcd6ae7e588015696a507ec083a9  rhan/orchestration/stage_active.py
+ 2aac81f05054c05863a55fdaa4b602d04a5a532e2e6c32982921944f2873f120  rhan/orchestration/stage_causal.py
+ 78b174361b7c2a705d2735e981c58e4f02b4c1ec728717d6bea7af7073cc1a82  rhan/orchestration/stage_data.py
+ 8c6dff7e1e272f1b445c1a94b9a568716ca90617b731523250ed5b09f0e28bde  rhan/orchestration/stage_evidence.py
+@@ -297,7 +296,7 @@ c276a6820623176099da94d3c599182811dfa04ef136d64c15e3634d7139a66e  tests/fixtures
+ 65bf8b7a34b6085333dd6a8619e489134096a8e7908efd611271616ececadfeb  tests/integration/test_notebooks.py
+ 6260d41d4cec312b7357bcde6a6eecaf7b0ead7ee34570dd9d2664e6f6d6d758  tests/integration/test_notebooks_kernel.py
+ 42e2d97e56e559960c0107aa3d9cfbb66e78b92bb9ac2fd185c73b4f1581b588  tests/integration/test_openset_session.py
+-38c522c4fe855a4c2fac14df5f2238e30494717a360a5eeda91bcfa16869b362  tests/integration/test_pipeline_stages.py
++ea415c095f1e27194232065ed5d8f38788e75c1ad46d367c8dd8b024fea6fe10  tests/integration/test_pipeline_stages.py
+ 9110b948be5ab42a3c863132f31378dc965c3a73afc203eb9f23a2ae55e4e2fd  tests/integration/test_preflight.py
+ 183dd50cfc1c41699b60f9c50cdda6a3065fe3f4771e43fc9c3944fece092c5b  tests/integration/test_replay.py
+ fe982bb023f3aa93e7614a77031b6387abf724413341a93f11130d6ec9eb19be  tests/integration/test_smoke_controller_script.py
+@@ -309,7 +308,7 @@ ed8519bbce167c5d29805ac96f96939e3fe8171054194fe7a2520e365a7c7be2  tests/invarian
+ 36a2d7774733dc34a219c232f866d171941528e4afa38895878c0cf69678bbd8  tests/pipeline_support.py
+ 31e43505db042f9d9431cd3d2c5a66bd783eea95ed64ce1c60ec5134a38188e8  tests/resume/test_resume.py
+ 3cbf047928653f222eda94aa6fac4673b3e534be9b9487263807ee6d4508a0c5  tests/spawn_support.py
+-e5aa9a78058ce80e6090454fc5db84d42fc99ff56442fc38c183306311cd87fa  tests/synthetic/test_controller_v2.py
++bbdf52bae5666a125e373b0d8a494490ec61061ce2d4e45fd55613a7e38e1f0d  tests/synthetic/test_controller_v2.py
+ e985a0cf5ca9b70058a1c4cb832096e564c633af93527758ecbf92ce5bd49313  tests/synthetic/test_datasets.py
+ 23a3972a8bea90727b3835f49a9c0128d8743cd3e0625da8fe42fe3a648efbb1  tests/synthetic/test_llm_adapter.py
+ 9f1752c17732f31a74191e2cd907f8dfa1f93e66095681db1555e81f7e25eb8a  tests/synthetic/test_w1_representations.py
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/active_perception/evaluate.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/active_perception/evaluate.py
+index 3ce9b89..a3c03aa 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/active_perception/evaluate.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/active_perception/evaluate.py
+@@ -92,12 +92,24 @@ def assert_equal_conditions(results: Dict[str, List[EpisodeResult]]) -> None:
+ def compare_policies(make_env: Callable[[int, str], _BaseEnv], policies: Dict[str, Callable[[], Policy]], episode_seeds: Sequence[int],
+                      keys: Optional[Sequence[str]] = None, stop_rule: Optional[StopRule] = None, annotator=None,
+                      decision_cfg: DecisionConfig = DecisionConfig(), baseline: str = "random", n_boot: int = 500,
+-                     seed: int = 0) -> ComparisonReport:
++                     seed: int = 0, preloaded: Optional[Callable[[int, str], Optional[Dict[str, EpisodeResult]]]] = None,
++                     on_episode: Optional[Callable[[int, str, Dict[str, EpisodeResult]], None]] = None) -> ComparisonReport:
++    """``preloaded(i, key)`` may return the finished results of episode ``i`` (every policy) from an earlier, interrupted run; such an episode is not
++    re-run.  ``on_episode(i, key, results)`` is called after each freshly run episode (checkpoint hook).  Both default to None: behaviour unchanged."""
+     keys = list(keys) if keys is not None else [f"ep{s}" for s in episode_seeds]
+     results: Dict[str, List[EpisodeResult]] = {n: [] for n in policies}
+-    for s, k in zip(episode_seeds, keys):
++    for i, (s, k) in enumerate(zip(episode_seeds, keys)):
++        cached = preloaded(i, k) if preloaded is not None else None
++        if cached is not None:
++            for n in policies:
++                results[n].append(cached[n])
++            continue
++        ep: Dict[str, EpisodeResult] = {}
+         for n, f in policies.items():
+-            results[n].append(run_episode(make_env(s, k), f(), s, k, stop_rule, annotator, decision_cfg))
++            ep[n] = run_episode(make_env(s, k), f(), s, k, stop_rule, annotator, decision_cfg)
++            results[n].append(ep[n])
++        if on_episode is not None:
++            on_episode(i, k, ep)
+     assert_equal_conditions(results)
+     clusters = np.array(keys)
+     metric = lambda n, f: np.array([f(r) for r in results[n]], float)
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/__init__.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/__init__.py
+index 87e6a47..b0b8dee 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/__init__.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/__init__.py
+@@ -1,4 +1,4 @@
+-from .adapter import (HFCausalLMAdapter, RuleBasedModel, ScriptedModel, TextPromptController, extract_json_object, parse_proposal,  # noqa: F401
++from .adapter import (EnforcedStopController, HFCausalLMAdapter, RuleBasedModel, ScriptedModel, TextPromptController, extract_json_object, parse_proposal,  # noqa: F401
+                       render_prompt)
+ from .build import build_controller_input  # noqa: F401
+ from .deterministic import DeterministicController  # noqa: F401
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/adapter.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/adapter.py
+index eac5efd..bb24f53 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/adapter.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/controller/adapter.py
+@@ -146,6 +146,26 @@ class TextPromptController:
+             raise ProposalParseError(f"{e}; the output began: {clean_text(r, 160)!r}{tail}") from e
+ 
+ 
++class EnforcedStopController:
++    """EXPLORATORY arm (D-300): the authoritative rule stops, the model only chooses WHICH view comes next.
++
++    When the belief rule already says ACCEPT, a stop is proposed WITHOUT calling the model (the model never gets the chance to ignore it);
++    in every other state the wrapped controller is asked as usual.  The terminal accept/abstain decision is unchanged (the shared rule), so the
++    only thing this arm can change is which views are acquired.  It was added AFTER the development results of the free-stop arm were seen: its
++    result is exploratory and claims view-selection quality only, never stopping judgement."""
++
++    def __init__(self, inner: "TextPromptController"):
++        self.inner = inner
++        self.name = f"enforced-stop+{inner.name}"
++        self.prompt_version = f"{inner.prompt_version}+enforced-stop"
++
++    def propose(self, inp: ControllerInput) -> Proposal:
++        if inp.belief.decision == "ACCEPT" and "stop" in inp.capabilities:
++            return Proposal("stop", None, "enforced: the belief rule says ACCEPT", None, "enforced-stop-rule",
++                            trace={"enforced_stop": "true", "prompt_version": self.prompt_version})
++        return self.inner.propose(inp)
++
++
+ # ----------------------------------------------------------------------------------------------- real adapter (unexercised here)
+ class HFCausalLMAdapter:
+     """Small open-weights causal LM via ``transformers`` (greedy decoding).  Requires the optional dependency; see requirements/llm.txt."""
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/configs.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/configs.py
+index ca3d989..38b9e9c 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/configs.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/configs.py
+@@ -288,10 +288,11 @@ class ControllerConfig(BaseConfig):                    # S8
+     local_device: str = "cpu"                          # cpu | cuda | cuda:0 ...
+     local_dtype: str = ""                              # "" (library default) | float16 | bfloat16 | float32
+     local_files_only: bool = True                      # False lets transformers download the pinned revision (Kaggle with Internet on)
+-    OMIT_IF_DEFAULT = ("prompt_version", "enable_thinking", "max_new_tokens")          # V1 runs keep their identity (D-050)
++    OMIT_IF_DEFAULT = ("prompt_version", "enable_thinking", "max_new_tokens", "stop_rule")          # V1 runs keep their identity (D-050)
+     prompt_version: str = "v1"                         # v1 = the recorded V1 prompt (Granite never stopped); v2 states the stop contract (D-050)
+     enable_thinking: Optional[bool] = None             # None = do not pass the switch; False = non-thinking mode for models whose chat template has one (e.g. Nanbeige)
+     max_new_tokens: int = 160                          # generation cap per proposal; a reasoning model or a long rationale needs more (V1 had one truncated reply)
++    stop_rule: str = "model"                           # model = the model may propose a stop (G8 as preregistered); enforced = the belief rule stops at ACCEPT, the model only picks views (EXPLORATORY, D-300)
+ 
+     def validate(self) -> None:
+         if self.model not in ("rule_based", "scripted", "local_lm"):
+@@ -300,6 +301,8 @@ class ControllerConfig(BaseConfig):                    # S8
+             raise ConfigError("prompt_version must be v1 | v2")
+         if self.max_new_tokens < 16:
+             raise ConfigError("max_new_tokens must be >= 16")
++        if self.stop_rule not in ("model", "enforced"):
++            raise ConfigError("stop_rule must be model | enforced")
+         if self.margin_spend < 0 or not (0.0 <= self.positive_control_rate < 1.0):
+             raise ConfigError("margin_spend must be >= 0 and positive_control_rate in [0, 1)")
+ 
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/episode_cache.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/episode_cache.py
+new file mode 100644
+index 0000000..5f861f8
+--- /dev/null
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/episode_cache.py
+@@ -0,0 +1,108 @@
++"""Per-episode checkpoint for the S8 controller comparison (D-301): a restarted run does not redo finished episodes.
++
++A language-model G8 run is hours long and Colab sessions end (5 h limit, quota, a restart).  After each episode the results of every policy, the
++challenger's controller decisions/inputs (for the harness consistency checks) and the length of the hash-chained audit log are written to
++``_work/episode_cache/``.  A restart reloads the longest valid prefix of episodes, truncates the audit log to the length recorded with the last of them
++(a hash chain is prefix-consistent, so the truncated file still verifies) and continues.
++
++The cache is bound to an identity (config hash, model label and fingerprint, seed, the episode keys, and the digests of every upstream stage): any
++difference discards it.  It lives in ``_work/`` (excluded from the stage digest); files are written atomically.  The files are Python pickles written
++and read only by this code on the same machine/run directory: do not load a cache from an untrusted source.  The final numbers are computed from the
++same EpisodeResult objects either way, so a resumed run and an uninterrupted run give the same result for a deterministic model."""
++from __future__ import annotations
++
++import json
++import os
++import pickle
++import shutil
++from pathlib import Path
++from typing import Any, Dict, List, Optional
++
++from ..core.hashing import sha256_obj
++
++_HEADER = "header.json"
++
++
++class EpisodeCache:
++    def __init__(self, root: Path, identity: Dict[str, Any], keys: List[str]):
++        self.root = Path(root)
++        self.header = {"format": "rhan-s8-episode-cache/1", "identity": sha256_obj(identity), "keys": sha256_obj(list(keys)), "n_episodes": len(keys)}
++        self.keys = list(keys)
++        self._loaded: Dict[int, Dict[str, Any]] = {}
++        self.resumed = 0
++
++    # ------------------------------------------------------------------------------------------------ start
++    def prepare(self, audit_path: Path) -> int:
++        """Validate/reset the cache and the audit log; return the number of episodes that will be reloaded (a prefix 0..n-1)."""
++        hp = self.root / _HEADER
++        ok = False
++        try:
++            ok = hp.exists() and json.loads(hp.read_text()) == self.header
++        except Exception:  # noqa: BLE001
++            ok = False
++        if not ok:
++            shutil.rmtree(self.root, ignore_errors=True)
++            self.root.mkdir(parents=True, exist_ok=True)
++            self._atomic(hp, json.dumps(self.header, sort_keys=True).encode())
++            Path(audit_path).unlink(missing_ok=True)
++            return 0
++        n, last_len = 0, 0
++        while n < len(self.keys):
++            rec = self._read(n)
++            if rec is None or rec.get("key") != self.keys[n]:
++                break
++            self._loaded[n] = rec
++            last_len = int(rec["log_len"])
++            n += 1
++        for j in range(n, len(self.keys)):                       # anything after the valid prefix is dropped
++            (self.root / f"ep_{j:05d}.pkl").unlink(missing_ok=True)
++        self._truncate_audit(Path(audit_path), last_len if n else 0)
++        self.resumed = n
++        return n
++
++    def _truncate_audit(self, path: Path, n_lines: int) -> None:
++        if not path.exists():
++            if n_lines:                                          # the cache says decisions were logged but the log is gone: unusable
++                self._loaded.clear()
++                self.resumed = 0
++                shutil.rmtree(self.root, ignore_errors=True)
++                self.root.mkdir(parents=True, exist_ok=True)
++                self._atomic(self.root / _HEADER, json.dumps(self.header, sort_keys=True).encode())
++            return
++        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
++        if len(lines) < n_lines:                                 # log shorter than the checkpoint says: discard everything and start over
++            self._loaded.clear()
++            self.resumed = 0
++            shutil.rmtree(self.root, ignore_errors=True)
++            self.root.mkdir(parents=True, exist_ok=True)
++            self._atomic(self.root / _HEADER, json.dumps(self.header, sort_keys=True).encode())
++            path.unlink(missing_ok=True)
++            return
++        self._atomic(path, ("\n".join(lines[:n_lines]) + ("\n" if n_lines else "")).encode())
++
++    # ------------------------------------------------------------------------------------------------ use
++    def get(self, i: int, key: str) -> Optional[Dict[str, Any]]:
++        rec = self._loaded.get(i)
++        return rec if rec is not None and rec.get("key") == key else None
++
++    def put(self, i: int, key: str, results: Dict[str, Any], kinds: Dict[str, Any], log_len: int) -> None:
++        self._atomic(self.root / f"ep_{i:05d}.pkl", pickle.dumps({"key": key, "results": results, "kinds": kinds, "log_len": int(log_len)}, protocol=4))
++
++    # ------------------------------------------------------------------------------------------------ io
++    def _read(self, i: int) -> Optional[Dict[str, Any]]:
++        p = self.root / f"ep_{i:05d}.pkl"
++        if not p.exists():
++            return None
++        try:
++            return pickle.loads(p.read_bytes())
++        except Exception:  # noqa: BLE001  (a truncated/corrupt file simply ends the valid prefix)
++            return None
++
++    @staticmethod
++    def _atomic(path: Path, data: bytes) -> None:
++        tmp = path.with_suffix(path.suffix + ".tmp")
++        with open(tmp, "wb") as f:
++            f.write(data)
++            f.flush()
++            os.fsync(f.fileno())
++        os.replace(tmp, path)
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/g8_scale.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/g8_scale.py
+index acd12cb..319fb4e 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/g8_scale.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/g8_scale.py
+@@ -76,7 +76,7 @@ def verdict(comp: Dict[str, Any], prereg: Dict[str, Any], exploratory: bool) ->
+ def run_g8(run_dir: str | Path, run_cfg: RunConfig, models: Sequence[Dict[str, str]], *, tag: str = "scale", n_episodes: Optional[int] = None,
+            margin_nll: Optional[float] = None, margin_acc: Optional[float] = None, device: str = "cuda", dtype: str = "float16", local_files_only: bool = False,
+            prereg_path: Optional[str | Path] = None, prompt_version: str = "v1", max_new_tokens: int = 160,
+-           enable_thinking: Optional[bool] = None) -> Dict[str, Any]:
++           enable_thinking: Optional[bool] = None, stop_rule: str = "model") -> Dict[str, Any]:
+     """``models``: dicts with ``id`` (hub id or local path), ``revision`` (pinned commit) and optionally ``name``, ``prompt_version``, ``max_new_tokens``,
+     ``enable_thinking`` (per-model values override the run-wide ones)."""
+     layout = RunLayout(run_dir)
+@@ -85,7 +85,7 @@ def run_g8(run_dir: str | Path, run_cfg: RunConfig, models: Sequence[Dict[str, s
+     acc = prereg["margins"]["accuracy"] if margin_acc is None else margin_acc
+     spend = float(prereg["margins"].get("spend", 0.0))
+     pc_rate = float((prereg.get("positive_control") or {}).get("rate", 0.10))
+-    exploratory = (nll != prereg["margins"]["nll"]) or (acc != prereg["margins"]["accuracy"])
++    exploratory = (nll != prereg["margins"]["nll"]) or (acc != prereg["margins"]["accuracy"]) or stop_rule == "enforced" or any(m.get("stop_rule") == "enforced" for m in models)
+     frozen_copy = layout.root / "prereg" / Path(prereg_path or PREREG).name
+     frozen_in_run = bool(frozen_copy.exists() and sha256_bytes(frozen_copy.read_bytes()) == prereg["_sha256"])
+     base = run_cfg.stage_config("S8")
+@@ -99,13 +99,14 @@ def run_g8(run_dir: str | Path, run_cfg: RunConfig, models: Sequence[Dict[str, s
+         name = m.get("name") or (m.get("stand_in") or m["id"]).split("/")[-1]
+         if m.get("stand_in"):                                                    # harness check without weights: rule_based | scripted
+             cfg = base.with_overrides(model=m["stand_in"], n_episodes=int(ne), margin_nll=float(nll), margin_acc=float(acc), margin_spend=spend,
+-                                       positive_control_rate=pc_rate)      # type: ignore[assignment]
++                                       positive_control_rate=pc_rate, stop_rule=m.get("stop_rule", stop_rule))      # type: ignore[assignment]
+         else:
+             cfg = base.with_overrides(model="local_lm", local_model_path=m["id"], local_model_revision=m["revision"], n_episodes=int(ne),
+                                       margin_nll=float(nll), margin_acc=float(acc), margin_spend=spend, positive_control_rate=pc_rate, local_device=device, local_dtype=dtype,
+                                       local_files_only=local_files_only, prompt_version=m.get("prompt_version", prompt_version),
+                                       max_new_tokens=int(m.get("max_new_tokens", max_new_tokens)),
+-                                      enable_thinking=m.get("enable_thinking", enable_thinking))   # type: ignore[assignment]
++                                      enable_thinking=m.get("enable_thinking", enable_thinking),
++                                      stop_rule=m.get("stop_rule", stop_rule))   # type: ignore[assignment]
+         out = out_root / name
+         ctx = EvalContext(layout, "S8", cfg, run_cfg.data_config(), run_cfg.seed, scope, JsonlLogger(out / "log.jsonl", echo=False, name=f"rhan.g8.{name}"), None, None,
+                           run_cfg.name, out)
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/stage_active.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/stage_active.py
+index 0b0e908..9c17ab5 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/stage_active.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/rhan/orchestration/stage_active.py
+@@ -42,8 +42,10 @@ from ..active_perception import (Budget, ClassConditionalObsModel, ConfidenceSto
+ from ..active_perception.types import EpisodeResult
+ from ..belief.engine import DecisionConfig
+ from ..controller.report import summarize_audit
+-from ..controller import (ControllerPolicy, DeterministicController, GuardedController, HFCausalLMAdapter, Proposal, ProposalValidator, RuleBasedModel,
++from ..controller import (ControllerPolicy, EnforcedStopController, DeterministicController, GuardedController, HFCausalLMAdapter, Proposal, ProposalValidator, RuleBasedModel,
+                           ScriptedModel, TextPromptController, build_controller_input, gate_power, noninferiority_gate)
++from types import SimpleNamespace
++from .episode_cache import EpisodeCache
+ from ..core.errors import DependencyUnavailable, IntegrityError, LeakageError, ProvenanceError, StageBlocked
+ from ..core.provenance import Provenance, SplitRole
+ from ..core.seed import derive_seed
+@@ -681,7 +683,15 @@ def run_s8(ctx: StageContext) -> StageOutcome:
+     notes = list(st.notes)
+     primary, model_label, fingerprint = _primary_model(cfg, notes)
+     audit_path = ctx.dir / "_work" / "controller_audit.jsonl"           # _work/ is excluded from the stage digest; the chain head is recorded in the outputs
+-    audit_path.unlink(missing_ok=True)
++    audit_path.parent.mkdir(parents=True, exist_ok=True)
++    cache = EpisodeCache(ctx.dir / "_work" / "episode_cache",
++                         {"cfg": cfg.identity_hash(), "model": model_label, "fingerprint": fingerprint, "seed": ctx.seed,
++                          "upstream": {sid: ctx.layout.digest_of(sid) for sid in ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7")}},
++                         list(st.eval_keys))
++    n_resumed = cache.prepare(audit_path)                                 # D-301: finished episodes of an interrupted run are reloaded, not re-run
++    if n_resumed:
++        print(f"[S8 {model_label}] resuming: {n_resumed}/{len(st.eval_keys)} episodes reloaded from the checkpoint", flush=True)
++        notes.append(f"resumed from a per-episode checkpoint: {n_resumed} of {len(st.eval_keys)} episodes were reloaded, not re-run (D-301)")
+     log = EventLog(path=audit_path, log_id="s8-controller")
+     made: Dict[str, List[ControllerPolicy]] = {"deterministic": [], "challenger": [], "negative_control": [], "positive_control": []}
+     models = {"challenger": primary, "negative_control": RuleBasedModel(anti_gain_rule, name="anti-gain"),
+@@ -699,6 +709,8 @@ def run_s8(ctx: StageContext) -> StageOutcome:
+                 primary_ctl = None
+             elif kind == "challenger":
+                 primary_ctl = TextPromptController(models[kind], max_new_tokens=cfg.max_new_tokens, prompt_version=cfg.prompt_version)
++                if cfg.stop_rule == "enforced":                              # exploratory arm: the rule stops, the model only picks views (D-300)
++                    primary_ctl = EnforcedStopController(primary_ctl)
+             else:                                                            # controls read the DATA block only; their prompt/token settings are fixed (V1) on purpose
+                 primary_ctl = TextPromptController(models[kind])
+             guard = GuardedController(primary_ctl, log=log if kind == "challenger" else None)
+@@ -712,8 +724,20 @@ def run_s8(ctx: StageContext) -> StageOutcome:
+                                              "positive_control": mk_policy("positive_control")}
+     keys = st.eval_keys
+     seeds = [int(derive_seed("s8-eval", ctx.seed, k) % (2 ** 31)) for k in keys]
++    def preloaded(i: int, key: str):
++        rec = cache.get(i, key)
++        if rec is None:
++            return None
++        for kind, (hist_i, inp_i) in rec["kinds"].items():                  # restore what the harness checks read from the policies of this episode
++            made[kind].append(SimpleNamespace(history=hist_i, inputs=inp_i))
++        return rec["results"]
++
++    def checkpoint(i: int, key: str, ep) -> None:
++        kinds = {kind: (list(ps[-1].history), list(ps[-1].inputs)) for kind, ps in made.items() if ps}
++        cache.put(i, key, ep, kinds, len(log))
++
+     rep = compare_policies(replay_env_factory(st, cfg.budget), pols, seeds, keys=keys, annotator=st.annotator, decision_cfg=st.dcfg, baseline="deterministic",
+-                           n_boot=cfg.n_boot, seed=ctx.seed)
++                           n_boot=cfg.n_boot, seed=ctx.seed, preloaded=preloaded, on_episode=checkpoint)
+     R = rep.results
+     eq = equal_conditions_ok(R)
+     exact, within = accounting_ok(R, cfg.budget)
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/integration/test_pipeline_stages.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/integration/test_pipeline_stages.py
+index 517281f..12930d7 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/integration/test_pipeline_stages.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/integration/test_pipeline_stages.py
+@@ -390,3 +390,43 @@ def test_s0_runs_with_degradation_active_and_keeps_clean_and_degraded_stores_apa
+         out[tag] = sorted(p.name for p in (tmp_path / tag / "stages").rglob("STORE.json"))
+         out[tag + "_dirs"] = sorted(p.parent.name for p in (tmp_path / tag).rglob("STORE.json"))
+     assert out["clean_dirs"] == ["features"] and len(out["deg_dirs"]) == 1 and out["deg_dirs"][0].startswith("features_deg-")
++
++
++def test_g8_enforced_stop_arm_is_exploratory_and_stops_at_accept(smoke_run):
++    """D-300: the rule stops at ACCEPT, the (stand-in) model only picks views; the arm is labelled exploratory and records its own prompt version."""
++    import json as _json
++    from pathlib import Path as _P
++    from rhan.orchestration.configs import RunConfig
++    from rhan.orchestration.g8_scale import run_g8
++    cfg = RunConfig.from_run_dir(smoke_run.dir)
++    summ = run_g8(smoke_run.dir, cfg, [{"stand_in": "rule_based", "name": "rb_enforced", "stop_rule": "enforced"}], tag="pytest_enf", n_episodes=6, device="cpu", dtype="")
++    assert summ["exploratory"] is True
++    comp = _json.loads((_P(smoke_run.dir) / "evaluation" / "g8_pytest_enf" / "rb_enforced" / "controller_comparison.json").read_text())
++    beh = comp["behaviour"]
++    assert beh["ignored_accept_rate"] in (0.0, None) and set(beh["prompt_versions"]) <= {"v1+enforced-stop"}
++    assert comp["harness"]["audit_log_chain_verified_and_complete"] is True
++
++
++def test_g8_resumes_from_the_episode_checkpoint_to_the_identical_result(smoke_run):
++    """D-301: an interrupted run (episodes 3.. lost, audit log holding a half-written episode) continues and ends with the same numbers and audit head."""
++    import json as _json
++    from pathlib import Path as _P
++    from rhan.orchestration.configs import RunConfig
++    from rhan.orchestration.g8_scale import run_g8
++    cfg = RunConfig.from_run_dir(smoke_run.dir)
++    model = [{"stand_in": "rule_based", "name": "rb_resume"}]
++    run_g8(smoke_run.dir, cfg, model, tag="pytest_res", n_episodes=6, device="cpu", dtype="")
++    out = _P(smoke_run.dir) / "evaluation" / "g8_pytest_res" / "rb_resume"
++    first = _json.loads((out / "controller_comparison.json").read_text())
++    cache = out / "_work" / "episode_cache"
++    assert len(list(cache.glob("ep_*.pkl"))) == 6
++    for j in range(3, 6):                                                    # simulate a kill after episode 2: later checkpoints missing ...
++        (cache / f"ep_{j:05d}.pkl").unlink()
++    audit = out / "_work" / "controller_audit.jsonl"
++    audit.write_text(audit.read_text() + audit.read_text().splitlines()[0] + "\n")   # ... and a stray line from the half-finished episode 3
++    run_g8(smoke_run.dir, cfg, model, tag="pytest_res", n_episodes=6, device="cpu", dtype="")
++    again = _json.loads((out / "controller_comparison.json").read_text())
++    assert again["audit_log"] == first["audit_log"] and again["table"] == first["table"] and again["behaviour"] == first["behaviour"]
++    assert again["harness"] == first["harness"] and again["noninferiority"] == first["noninferiority"]
++    summ = _json.loads((out.parent / "g8_summary.json").read_text())
++    assert any("resumed from a per-episode checkpoint: 3 of 6" in n for n in summ["models"]["rb_resume"]["notes"])
+diff --git a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/synthetic/test_controller_v2.py b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/synthetic/test_controller_v2.py
+index 34f81a9..240244b 100644
+--- a/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/synthetic/test_controller_v2.py
++++ b/RHAN_COMPLETE_V1_inspection/RHAN_COMPLETE_V1/tests/synthetic/test_controller_v2.py
+@@ -116,3 +116,35 @@ def test_pinned_revisions_are_full_commit_hashes():
+     for m in (MODELS.values() if isinstance(MODELS, dict) else MODELS):
+         if m.verified:
+             assert re.fullmatch(r"[0-9a-f]{40}", m.revision), (m.key if hasattr(m, "key") else m, m.revision)
++
++
++# ---------------------------------------------------------------- D-300: enforced-stop arm (exploratory)
++def test_enforced_stop_stops_at_accept_without_calling_the_model(tmp_path):
++    from rhan.controller import EnforcedStopController
++    calls = []
++
++    class Spy(ScriptedModel):
++        def generate(self, prompt, **kw):
++            calls.append(prompt)
++            return super().generate(prompt, **kw)
++    obs = json.dumps({"kind": "observe", "target": 0, "rationale": "x"})
++    log = EventLog(path=tmp_path / "a.jsonl", log_id="t")
++    g = GuardedController(EnforcedStopController(TextPromptController(Spy([obs]), prompt_version="v2")), log=log)
++    d = g.decide(mkinp(decision="ACCEPT"))
++    assert d.proposal.kind == "stop" and not d.fallback_used and not calls
++    d = g.decide(mkinp(decision="ABSTAIN"))                       # not accepted: the model picks the view
++    assert d.proposal.kind == "observe" and len(calls) == 1 and not d.fallback_used
++    s = summarize_audit(tmp_path / "a.jsonl")
++    assert s["prompt_versions"] == {"v2+enforced-stop": 2} and s["ignored_accept_rate"] == 0.0 and s["stop_proposal_rate"] == 0.5
++
++
++def test_enforced_stop_config_is_validated_and_keeps_default_identity():
++    from rhan.orchestration.configs import ControllerConfig
++    from rhan.core.errors import ConfigError
++    base = ControllerConfig()
++    assert base.stop_rule == "model"
++    assert "stop_rule" not in base.identity_dict()                 # default: the run identity (and resumability of earlier runs) is unchanged
++    enforced = base.with_overrides(stop_rule="enforced")
++    assert enforced.identity_dict()["stop_rule"] == "enforced" and enforced.identity_hash() != base.identity_hash()
++    with pytest.raises(ConfigError):
++        base.with_overrides(stop_rule="always")

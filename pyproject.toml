@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rhan"
+dynamic = ["version"]
+description = "RHAN COMPLETE v2: modular visual-intelligence research system"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "pyyaml>=6", "pillow>=9", "torch>=2.1"]
+# scipy/torch pins: minimum versions supporting the operators used; torch CUDA build chosen by user.
+license = {text = "Apache-2.0"}
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+]
+
+[project.optional-dependencies]
+encoders = ["timm>=1.0.20", "safetensors", "huggingface_hub>=0.23"]
+llm = ["transformers>=4.40", "accelerate>=0.30"]
+llm-gguf = ["llama-cpp-python"]
+anomaly = ["ADEval"]
+kaggle = ["psutil>=5.9", "nbformat>=5"]
+colab = ["psutil>=5.9", "nbformat>=5"]
+dev = ["pytest>=7", "pyflakes>=3", "nbformat>=5", "nbclient>=0.9", "ipykernel>=6", "tomli; python_version<'3.11'"]
+research = []
+all = ["timm>=1.0.20", "safetensors", "huggingface_hub>=0.23", "transformers>=4.40", "accelerate>=0.30", "ADEval", "psutil>=5.9", "nbformat>=5", "pytest>=7", "pyflakes>=3", "nbclient>=0.9", "ipykernel>=6"]
+# llama-cpp-python is intentionally NOT in 'all' (source build; install via 'llm-gguf').
+# AnyUp is NOT an extra: its pinned commit has no setup.py/pyproject.toml. Its source files are
+# fetched (commit-pinned raw URL, per-file SHA-256) by rhan.encoders.upsample.fetch_anyup_source.
+
+[project.scripts]
+rhan = "rhan.cli_main:main"
+rhan-benchmark = "rhan.training.benchmark:main"
+
+[project.entry-points."rhan.encoders"]
+# built-ins registered through the same mechanism (installed distributions only)
+[project.entry-points."rhan.geometry"]
+[project.entry-points."rhan.controllers"]
+[project.entry-points."rhan.chat"]
+[project.entry-points."rhan.datasets"]
+[project.entry-points."rhan.checks"]
+loopmap = "rhan.geometry.checks:check_loopmap"
+
+[tool.setuptools.packages.find]
+include = ["rhan*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "rhan.__version__"}
+
+[tool.setuptools.package-data]
+rhan = ["py.typed", "replay/viewer_assets/*"]
+"rhan.replay" = ["viewer_assets/*"]
+"rhan.evidence" = ["fixtures/stage1b/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+addopts = "-q"
+markers = ["slow: slower tests", "gpu: requires CUDA", "gpu_weights: requires LoopMap weights"]
